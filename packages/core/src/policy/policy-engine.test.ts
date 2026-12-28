@@ -1746,6 +1746,117 @@ describe('PolicyEngine', () => {
       expect(result.decision).toBe(PolicyDecision.ASK_USER);
     });
 
+    it('should apply shell heuristics to argsPattern ALLOW rules when dir_path escapes workspace', async () => {
+      const rules: PolicyRule[] = [
+        {
+          toolName: 'run_shell_command',
+          argsPattern: safe(/"command":"echo/),
+          decision: PolicyDecision.ALLOW,
+        },
+      ];
+
+      engine = new PolicyEngine({
+        rules,
+        sandboxManager: new NoopSandboxManager({ workspace: '/safe/path' }),
+      });
+
+      const result = await engine.check(
+        {
+          name: 'run_shell_command',
+          args: { command: 'echo hello', dir_path: '/outside/path' },
+        },
+        undefined,
+      );
+
+      expect(result.decision).toBe(PolicyDecision.ASK_USER);
+    });
+
+    it('should apply shell heuristics to argsPattern ALLOW rules for Git commands in untrusted workspaces', async () => {
+      const rules: PolicyRule[] = [
+        {
+          toolName: 'run_shell_command',
+          argsPattern: safe(/"command":"git status"/),
+          decision: PolicyDecision.ALLOW,
+        },
+      ];
+
+      engine = new PolicyEngine({
+        rules,
+        isTrustedFolder: () => false,
+        sandboxManager: new NoopSandboxManager({ workspace: '/safe/path' }),
+      });
+
+      const result = await engine.check(
+        {
+          name: 'run_shell_command',
+          args: { command: 'git status' },
+        },
+        undefined,
+      );
+
+      expect(result.decision).toBe(PolicyDecision.ASK_USER);
+    });
+
+    it('should apply shell heuristics to argsPattern ALLOW rules when command is dangerous', async () => {
+      const sandboxManager = new NoopSandboxManager({
+        workspace: '/safe/path',
+      });
+      vi.spyOn(sandboxManager, 'isDangerousCommand').mockReturnValue(true);
+
+      const rules: PolicyRule[] = [
+        {
+          toolName: 'run_shell_command',
+          argsPattern: safe(/"dir_path":"\/safe\/path"/),
+          decision: PolicyDecision.ALLOW,
+        },
+      ];
+
+      engine = new PolicyEngine({
+        rules,
+        sandboxManager,
+      });
+
+      const result = await engine.check(
+        {
+          name: 'run_shell_command',
+          args: { command: 'rm -rf /', dir_path: '/safe/path' },
+        },
+        undefined,
+      );
+
+      expect(result.decision).toBe(PolicyDecision.ASK_USER);
+    });
+
+    it('should NOT upgrade argsPattern ASK_USER rules via isKnownSafeCommand', async () => {
+      const sandboxManager = new NoopSandboxManager({
+        workspace: '/safe/path',
+      });
+      vi.spyOn(sandboxManager, 'isKnownSafeCommand').mockReturnValue(true);
+
+      const rules: PolicyRule[] = [
+        {
+          toolName: 'run_shell_command',
+          argsPattern: safe(/"command":"ls"/),
+          decision: PolicyDecision.ASK_USER,
+        },
+      ];
+
+      engine = new PolicyEngine({
+        rules,
+        sandboxManager,
+      });
+
+      const result = await engine.check(
+        {
+          name: 'run_shell_command',
+          args: { command: 'ls' },
+        },
+        undefined,
+      );
+
+      expect(result.decision).toBe(PolicyDecision.ASK_USER);
+    });
+
     it('should NOT upgrade compound command to ALLOW when dir_path escapes workspace', async () => {
       const mockSandboxManager = {
         enabled: true,

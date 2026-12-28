@@ -1012,18 +1012,19 @@ export class PolicyEngine {
 
         let ruleDecision = rule.decision;
         let hasTopLevelHeuristicDowngrade = false;
-        if (
-          isShellCommand &&
-          command &&
-          !('commandPrefix' in rule) &&
-          !rule.argsPattern
-        ) {
+        if (isShellCommand && command) {
+          // Narrowed rules ('commandPrefix' / 'argsPattern') must not be
+          // auto-upgraded from ASK_USER to ALLOW by isKnownSafeCommand, but
+          // ALLOW rules must still undergo safety heuristics (workspace
+          // boundaries, untrusted git, and dangerous command checks).
+          const isNarrowedRule =
+            'commandPrefix' in rule || Boolean(rule.argsPattern);
           const prevDecision = ruleDecision;
           ruleDecision = await this.applyShellHeuristics(
             command,
             ruleDecision,
             shellDirPath,
-            !skipHeuristics,
+            !skipHeuristics && !isNarrowedRule,
           );
           if (
             prevDecision === PolicyDecision.ALLOW &&
